@@ -1,0 +1,106 @@
+---
+title: 'Migrating from ZCode to DeepSeek Harness'
+---
+
+## Migrating from ZCode to DeepSeek Harness
+
+DeepSeek Harness (dsh) reaches ZCode-level integration through a **profile-scoped plugin** plus project assets. ZCode uses a project-local plugin and process hooks; dsh has no project-level plugin install, so the two live at different layers. You can keep both configured during the migration and remove ZCode only after dsh is verified.
+
+This guide keeps the migration reversible. Nothing here publishes, deletes task data, or writes a dsh profile without an explicit command.
+
+### Before you start
+
+- Phronia CLI installed (`phronia --version`).
+- A supported dsh host: `0.1.x` (`dsh@v1`) or `0.2.x` (`dsh@v2`). A version outside these ranges is reported as `unsupported`, never silently reused.
+- The profiles you actually use (`web`, `headless`, `tui`, `desktop`). Each profile is installed separately.
+
+### 1. Keep both projects and add dsh assets
+
+Keep `.zcode/` and `.phronia/` in place. Add the dsh project assets:
+
+```bash
+phronia init --dsh
+```
+
+This writes `.dsh/skills/` entry and child role skills and the shared `.agents/skills/` layer. It does **not** touch a dsh profile. The command prints the profile install command for the next step.
+
+If the project is already initialized, `phronia update` adds the dsh assets without removing `.zcode/`.
+
+### 2. Install the plugin per profile
+
+Install `@phronia/dsh` into each profile you use:
+
+```bash
+phronia dsh install --profile web
+phronia dsh install --profile headless
+# repeat for tui / desktop only if you use them
+```
+
+The install is idempotent: an already-present plugin is updated, not duplicated. Preview without writing a profile with `phronia dsh install --profile web --dry-run`. Use `phronia dsh update --profile <name>` to refresh an existing install and `phronia dsh uninstall --profile <name>` to remove it.
+
+:::note
+`phronia init` never writes a dsh profile. Profile installation is always this explicit command (or the opt-in `--with-dsh-plugin` flag during init).
+:::
+
+### 3. Restart dsh and verify with doctor
+
+Restart dsh so the profile change loads. Then verify the plugin evidence and feature availability:
+
+```bash
+phronia doctor --platform dsh
+phronia dsh status --profile web
+```
+
+A healthy result shows:
+
+- the selected adapter (`dsh@v1` or `dsh@v2`) with status `ok`;
+- plugin evidence present in `.phronia/.runtime/harness/dsh.plugin.json`;
+- `context.sessionStart`, `context.workflowState`, `context.shellIdentity`, and `context.subagent` available;
+- the dispatch admission policy (`block` only when the host proves a deny; otherwise `inject`) and background mode (`supported` or `foreground-only`).
+
+If doctor reports plugin absence, the profile did not load the plugin: re-run step 2 and restart dsh. If it reports `schema-drift`, the installed plugin's adapter does not match the detected host; update the plugin in every used profile.
+
+### 4. Run one low-risk task
+
+Start a small task in dsh and confirm the four push paths:
+
+1. **Session start** — the main session receives the Phronia context reminder without loading a skill manually.
+2. **Per-turn state** — the workflow breadcrumb updates as the task status changes.
+3. **Dispatch admission** — an invalid implement/check dispatch (for example, a task that is not `in_progress`) is denied or requires approval instead of silently starting a child.
+4. **Wait (when supported)** — a background child settles through `phronia_wait`; when the host is `foreground-only`, the workflow dispatches foreground and never calls the wait tool.
+
+Child agents receive their task context at their own first step. The role-skill pull prelude remains the fallback when the plugin is absent.
+
+### 5. Remove ZCode when ready
+
+Only after step 4 passes:
+
+```bash
+phronia update          # keep project assets current
+rm -rf .zcode           # remove the ZCode configuration directory
+```
+
+Run `phronia update --dry-run` afterward. Project uninstall **never** removes a profile plugin: `.phronia/` and the dsh profile are separate surfaces.
+
+### Rollback
+
+Roll back the host integration without touching project data:
+
+```bash
+phronia dsh uninstall --profile <profile>
+```
+
+Restart dsh. Without the plugin, dsh falls back to foreground dispatch and the pull-based role skills; `.phronia/` stays valid. If you removed `.zcode` too early, restore it from version control (or re-run `phronia init --zcode`) and re-run `phronia doctor --platform zcode`.
+
+To roll back only one profile, remove the plugin from that profile and leave the others installed.
+
+### Version and support matrix
+
+| Harness | Adapter | Background dispatch | Notes |
+| --- | --- | --- | --- |
+| `0.1.x` | `dsh@v1` | supported | Plugin API 0.1.x |
+| `0.2.0.x` | `dsh@v2` | supported | `run_in_background` still present |
+| `>=0.2.1` | `dsh@v2` | foreground-only | The plugin does not drive the newer yield/notify path |
+| anything else | — | unknown | `unsupported`; stay on project assets and foreground dispatch |
+
+The adapter range and the plugin's `engines.dsh` are the same union, so a host outside it is reported instead of guessed.
