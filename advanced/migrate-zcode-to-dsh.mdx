@@ -26,17 +26,24 @@ This writes `.dsh/skills/` entry and child role skills and the shared `.agents/s
 
 If the project is already initialized, `phronia update` adds the dsh assets without removing `.zcode/`.
 
-### 2. Install the plugin per profile
+### 2. Install the plugin
 
-Install `@phronia/dsh` into each profile you use:
+Install `@phronia/dsh` into every profile that already declares it — the normal case when upgrading an existing setup:
 
 ```bash
-phronia dsh install --profile web
-phronia dsh install --profile headless
-# repeat for tui / desktop only if you use them
+phronia dsh install
 ```
 
-The install is idempotent: an already-present plugin is updated, not duplicated. Preview without writing a profile with `phronia dsh install --profile web --dry-run`. Use `phronia dsh update --profile <name>` to refresh an existing install and `phronia dsh uninstall --profile <name>` to remove it.
+Use `--all` to also cover profiles that do not have the plugin yet (typical first install), or name profiles explicitly:
+
+```bash
+phronia dsh install --all
+phronia dsh install --profile web --profile headless
+```
+
+The install is idempotent: an already-present plugin is updated, not duplicated. Preview without writing a profile with `--dry-run`. `phronia dsh update` refreshes every Phronia-enabled profile in one command and asks pnpm for `--latest`, so a CalVer bump is picked up even though the profile manifest declares a caret range. `phronia dsh check` is read-only and compares each profile's installed version with the published latest; `phronia dsh uninstall` removes it.
+
+The `desktop` profile is owned by the DeepSeek Harness application. Bulk commands skip it and report why; install, update, or remove its plugin from **Plugins** in the app instead.
 
 :::note
 `phronia init` never writes a dsh profile. Profile installation is always this explicit command (or the opt-in `--with-dsh-plugin` flag during init).
