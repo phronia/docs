@@ -56,7 +56,7 @@ A healthy result shows:
 - the selected adapter (`dsh@v1` or `dsh@v2`) with status `ok`;
 - plugin evidence present in `.phronia/.runtime/harness/dsh.plugin.json`;
 - `context.sessionStart`, `context.workflowState`, `context.shellIdentity`, and `context.subagent` available;
-- the dispatch admission policy (`block` only when the host proves a deny; otherwise `inject`) and background mode (`supported` or `foreground-only`).
+- the dispatch admission policy (`block` only when the host proves a deny; otherwise `inject`), the `phronia_dispatch`/`phronia_wait` tools, and background mode (`supported` or `foreground-only`).
 
 If doctor reports plugin absence, the profile did not load the plugin: re-run step 2 and restart dsh. If it reports `schema-drift`, the installed plugin's adapter does not match the detected host; update the plugin in every used profile.
 
@@ -66,8 +66,8 @@ Start a small task in dsh and confirm the four push paths:
 
 1. **Session start** — the main session receives the Phronia context reminder without loading a skill manually.
 2. **Per-turn state** — the workflow breadcrumb updates as the task status changes.
-3. **Dispatch admission** — an invalid implement/check dispatch (for example, a task that is not `in_progress`) is denied or requires approval instead of silently starting a child.
-4. **Wait (when supported)** — a background child settles through `phronia_wait`; when the host is `foreground-only`, the workflow dispatches foreground and never calls the wait tool.
+3. **Dispatch handle** — the main session calls `phronia_dispatch` with a role and task. The tool runs the dispatch policy first: an invalid implement/check dispatch (for example, a task that is not `in_progress`) is denied before any child exists. A valid call returns `{ childId, name }` from the public host subagent API.
+4. **Wait (when supported)** — call `phronia_wait` with that exact `childId`. The plugin records every `subagent/end` in a settlement ledger, so a wait made after the child settled returns the real terminal state instead of the 120-second timeout. Unknown or cross-parent children fail closed. When the host reports `phronia_dispatch=no`, the workflow falls back to the native `subagent` tool with the existing `tools/pre-execute` admission and child first-step context.
 
 Child agents receive their task context at their own first step. The role-skill pull prelude remains the fallback when the plugin is absent.
 
@@ -90,7 +90,7 @@ Roll back the host integration without touching project data:
 phronia dsh uninstall --profile <profile>
 ```
 
-Restart dsh. Without the plugin, dsh falls back to foreground dispatch and the pull-based role skills; `.phronia/` stays valid. If you removed `.zcode` too early, restore it from version control (or re-run `phronia init --zcode`) and re-run `phronia doctor --platform zcode`.
+Restart dsh. Without the plugin, dsh falls back to the native `subagent` tool (with `tools/pre-execute` admission and child first-step context) and the pull-based role skills; no `phronia_dispatch` handle is claimed; `.phronia/` stays valid. If you removed `.zcode` too early, restore it from version control (or re-run `phronia init --zcode`) and re-run `phronia doctor --platform zcode`.
 
 To roll back only one profile, remove the plugin from that profile and leave the others installed.
 
